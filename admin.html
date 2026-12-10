@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ניהול</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wrap { padding: 24px 20px 60px; }
+  h1 { font-size: 28px; }
+  .row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .row img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; flex: none; background: var(--line); }
+  .row .body { flex: 1; min-width: 0; font-size: 15px; }
+  .row .body p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: hidden; }
+  .row .meta { color: var(--soft); font-size: 13px; }
+  .del { border: 1px solid #d9b3a9; color: #a23b2a; background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 14px; flex: none; }
+  .note { color: var(--soft); font-size: 15px; }
+</style>
+</head>
+<body>
+<div class="page wrap">
+  <h1>ניהול הדף</h1>
+  <p class="note">כאן אפשר להסיר תמונה או זיכרון שלא מתאימים. מה שמוסר נעלם מהאתר ועובר לפח של Google Drive (אפשר לשחזר משם 30 יום).</p>
+
+  <form id="login">
+    <label class="field"><span class="label">קוד ניהול</span>
+      <input type="text" id="key" autocomplete="off" dir="ltr"></label>
+    <button class="btn btn-primary wide">כניסה</button>
+    <p class="form-msg err" id="err"></p>
+  </form>
+
+  <div id="list" hidden></div>
+</div>
+
+<script src="content.js"></script>
+<script>
+(function () {
+  var C = window.MEMORIAL || {}, API = (C.apiUrl || "").trim();
+  var post = function (b) { return fetch(API, { method: "POST", body: JSON.stringify(b) }).then(function (r) { return r.json(); }); };
+  var list = function () { return fetch(API + "?action=list&t=" + Date.now()).then(function (r) { return r.json(); }); };
+  var key = "";
+  try { key = sessionStorage.getItem("mem-admin") || ""; } catch (e) {}
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function render() {
+    var box = document.getElementById("list"); box.innerHTML = "<p class='note'>טוען…</p>";
+    list().then(function (res) {
+      box.innerHTML = "";
+      var items = res.items || [];
+      if (!items.length) box.appendChild(el("p", "note", "אין עדיין תמונות או זכרונות שהועלו."));
+      box.appendChild(el("p", "note", "נרות שהודלקו: " + (res.candles || 0)));
+      items.forEach(function (it) {
+        var row = el("div", "row");
+        if (it.fileId) { var img = el("img"); img.src = "https://lh3.googleusercontent.com/d/" + encodeURIComponent(it.fileId) + "=w200"; img.alt = ""; row.appendChild(img); }
+        var body = el("div", "body");
+        body.appendChild(el("p", "", it.text || (it.type === "photo" ? "(תמונה)" : "")));
+        body.appendChild(el("div", "meta", (it.type === "photo" ? "תמונה" : "זיכרון") + " · " + (it.name || "ללא שם") + " · " + new Date(Number(it.created)).toLocaleString("he-IL")));
+        row.appendChild(body);
+        var b = el("button", "del", "הסרה");
+        b.onclick = function () {
+          if (!confirm("להסיר את הפריט הזה מהאתר?")) return;
+          b.disabled = true;
+          post({ action: "hide", key: key, id: it.id }).then(function (r) {
+            if (r.ok) row.remove(); else { alert("ההסרה נכשלה"); b.disabled = false; }
+          });
+        };
+        row.appendChild(b);
+        box.appendChild(row);
+      });
+    }).catch(function () { box.innerHTML = "<p class='note'>לא הצלחנו לטעון. נסו לרענן.</p>"; });
+  }
+
+  function enter(k) {
+    return post({ action: "checkKey", key: k }).then(function (r) {
+      if (!r.ok) throw 0;
+      key = k; try { sessionStorage.setItem("mem-admin", k); } catch (e) {}
+      document.getElementById("login").hidden = true;
+      document.getElementById("list").hidden = false;
+      render();
+    });
+  }
+
+  document.getElementById("login").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (!API) { document.getElementById("err").textContent = "האתר עוד לא מחובר לגוגל (apiUrl ריק)."; return; }
+    enter(document.getElementById("key").value.trim()).catch(function () {
+      document.getElementById("err").textContent = "הקוד לא נכון.";
+    });
+  });
+  if (key && API) enter(key).catch(function () {});
+})();
+</script>
+</body>
+</html>
