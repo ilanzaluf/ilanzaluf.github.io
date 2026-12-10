@@ -31,5 +31,5 @@ window.MEMORIAL = {
   footer: "יהי זכרו ברוך",
 
   // הכתובת של Google Apps Script (מתקבלת בשלב ההתקנה). ריק = מצב הדגמה מקומי.
-  apiUrl: ""
+  apiUrl: "https://script.google.com/macros/s/AKfycby4zWTF-4QMbjLgQMnQHKdC_ch5qWTEBDLzL42vBXar2xW8MGJYDnWVZVGAL_maKzHe6Q/exec"
 };

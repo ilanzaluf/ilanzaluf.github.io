@@ -19,11 +19,15 @@ var MAX_VIDEO = 150 * 1024 * 1024;     // 150MB, about a minute and a half from 
 var VIDEO_STOP_AT = 0.85;              // stop accepting videos when the account is 85% full
 var PHOTO_STOP_AT = 0.98;              // and photos at 98%
 
+// The Google Sheet that stores everything (works whether this script is inside the sheet or standalone)
+var SHEET_ID = "1Z_kXooZxJN58ygtcWVaVOeJxTKHk1-Q4C-bA_PNqX3Y";
+function ss_() { return SpreadsheetApp.getActive() || SpreadsheetApp.openById(SHEET_ID); }
+
 function props_() { return PropertiesService.getScriptProperties(); }
 function cache_() { return CacheService.getScriptCache(); }
 
 function setup() {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var items = ss.getSheetByName(SHEET_ITEMS) || ss.insertSheet(SHEET_ITEMS);
   if (items.getLastRow() === 0) {
     items.appendRow(HEADERS);
@@ -87,7 +91,7 @@ function list_() {
   var cached = cache_().get("list");
   if (cached) return JSON.parse(cached);
 
-  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_ITEMS);
+  var sh = ss_().getSheetByName(SHEET_ITEMS);
   var rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, HEADERS.length).getValues() : [];
   var items = [];
   for (var i = rows.length - 1; i >= 0; i--) {   // newest first
@@ -103,7 +107,7 @@ function list_() {
 }
 
 function settingsSheet_() {
-  var ss = SpreadsheetApp.getActive();
+  var ss = ss_();
   var sh = ss.getSheetByName(SHEET_SETTINGS);
   if (!sh) { sh = ss.insertSheet(SHEET_SETTINGS); sh.appendRow(["key", "value"]); sh.setFrozenRows(1); }
   return sh;
@@ -138,7 +142,7 @@ function saveSettings_(b) {
 }
 
 function candles_() {
-  return Number(SpreadsheetApp.getActive().getSheetByName(SHEET_STATS).getRange("B1").getValue()) || 0;
+  return Number(ss_().getSheetByName(SHEET_STATS).getRange("B1").getValue()) || 0;
 }
 
 function add_(b) {
@@ -181,7 +185,7 @@ function appendItem_(type, name, text, fileId, w, h, device) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    SpreadsheetApp.getActive().getSheetByName(SHEET_ITEMS)
+    ss_().getSheetByName(SHEET_ITEMS)
       .appendRow([id, type, Date.now(), safeCell_(name), safeCell_(text), fileId, w, h, false, device]);
   } finally { lock.releaseLock(); }
   cache_().remove("list");
@@ -253,7 +257,7 @@ function candle_(b) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    var cell = SpreadsheetApp.getActive().getSheetByName(SHEET_STATS).getRange("B1");
+    var cell = ss_().getSheetByName(SHEET_STATS).getRange("B1");
     var n = (Number(cell.getValue()) || 0) + 1;
     cell.setValue(n);
   } finally { lock.releaseLock(); }
@@ -263,7 +267,7 @@ function candle_(b) {
 
 function hide_(b) {
   if (!isAdmin_(b.key)) return { ok: false, error: "auth" };
-  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_ITEMS);
+  var sh = ss_().getSheetByName(SHEET_ITEMS);
   var last = sh.getLastRow();
   if (last < 2) return { ok: false, error: "missing" };
   var ids = sh.getRange(2, 1, last - 1, 1).getValues();
@@ -282,7 +286,7 @@ function hide_(b) {
 
 // Fallback for viewers whose browser cannot load the Drive image directly.
 function img_(id) {
-  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET_ITEMS);
+  var sh = ss_().getSheetByName(SHEET_ITEMS);
   var found = sh.getRange("F:F").createTextFinder(String(id)).matchEntireCell(true).findNext();
   if (!found || !id) return { ok: false };
   if (sh.getRange(found.getRow(), 9).getValue() === true) return { ok: false };
