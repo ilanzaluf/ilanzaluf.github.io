@@ -299,3 +299,11 @@ dialog { border: 0; padding: 0; color: var(--ink); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .previews .vthumb { border-radius: 8px; background: #3a3e41; color: #fff; display: grid; place-items: center; font-size: 12px; }
+
+/* delete buttons for your own uploads */
+.self-del, .lb-del {
+  font: inherit; font-size: 14px; background: none; border: 0; padding: 6px 0;
+  color: #a23b2a; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+}
+.self-del { margin-top: 8px; }
+.lb-del { color: #e7b2a6; margin-bottom: 8px; }

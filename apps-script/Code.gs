@@ -11,7 +11,7 @@ var SHEET_STATS = "stats";
 var SHEET_SETTINGS = "settings";
 // texts the family can edit from admin.html (limits in characters)
 var SETTING_LIMITS = { name: 120, born: 40, died: 40, hebrewDates: 200, quote: 500, story: 30000, timeline: 8000, footer: 200 };
-var HEADERS = ["id", "type", "created", "name", "text", "fileId", "w", "h", "hidden", "device"];
+var HEADERS = ["id", "type", "created", "name", "text", "fileId", "w", "h", "hidden", "device", "tokenHash"];
 var MAX_IMAGE_B64 = 6 * 1024 * 1024;   // ~4.5MB after decoding; the site sends ~300KB
 var MAX_TEXT = 3000;
 var MAX_NAME = 60;
@@ -74,6 +74,7 @@ function doPost(e) {
       case "candle": return json_(candle_(b));
       case "checkKey": return json_({ ok: isAdmin_(b.key) });
       case "hide": return json_(hide_(b));
+      case "selfDelete": return json_(selfDelete_(b));
       case "saveSettings": return json_(saveSettings_(b));
       case "storage":
         if (!isAdmin_(b.key)) return json_({ ok: false, error: "auth" });
@@ -177,19 +178,21 @@ function add_(b) {
     w = Number(img.w) || ""; h = Number(img.h) || "";
   }
 
-  return { ok: true, id: appendItem_(type, name, text, fileId, w, h, device) };
+  var added = appendItem_(type, name, text, fileId, w, h, device);
+  return { ok: true, id: added.id, token: added.token };
 }
 
 function appendItem_(type, name, text, fileId, w, h, device) {
   var id = Utilities.getUuid();
+  var token = Utilities.getUuid().replace(/-/g, ""); // lets the uploader's own phone delete it later
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     ss_().getSheetByName(SHEET_ITEMS)
-      .appendRow([id, type, Date.now(), safeCell_(name), safeCell_(text), fileId, w, h, false, device]);
+      .appendRow([id, type, Date.now(), safeCell_(name), safeCell_(text), fileId, w, h, false, device, sha_(token)]);
   } finally { lock.releaseLock(); }
   cache_().remove("list");
-  return id;
+  return { id: id, token: token };
 }
 
 /*
@@ -247,8 +250,8 @@ function addVideo_(b) {
   }
   cache_().remove("vs:" + b.token);   // a token publishes one video only
   file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  var id = appendItem_("video", clean_(b.name, MAX_NAME), clean_(b.text, 300), fileId, "", "", s.device);
-  return { ok: true, id: id };
+  var added = appendItem_("video", clean_(b.name, MAX_NAME), clean_(b.text, 300), fileId, "", "", s.device);
+  return { ok: true, id: added.id, token: added.token };
 }
 
 function candle_(b) {
@@ -265,14 +268,25 @@ function candle_(b) {
   return { ok: true, candles: n };
 }
 
+// The person who uploaded something can remove it from the same phone (the phone keeps a secret token).
+function selfDelete_(b) {
+  if (!b.token || !hit_("self-del", 60, 600)) return { ok: false, error: "auth" };
+  return removeItem_(b.id, function (row) { return String(row[10]) === sha_(b.token); });
+}
+
 function hide_(b) {
   if (!isAdmin_(b.key)) return { ok: false, error: "auth" };
+  return removeItem_(b.id, function () { return true; });
+}
+
+function removeItem_(itemId, allowed) {
   var sh = ss_().getSheetByName(SHEET_ITEMS);
   var last = sh.getLastRow();
   if (last < 2) return { ok: false, error: "missing" };
-  var ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  var ids = sh.getRange(2, 1, last - 1, HEADERS.length).getValues();
   for (var i = 0; i < ids.length; i++) {
-    if (String(ids[i][0]) === String(b.id)) {
+    if (String(ids[i][0]) === String(itemId)) {
+      if (!allowed(ids[i])) return { ok: false, error: "auth" };
       sh.getRange(i + 2, 9).setValue(true);
       var fileId = sh.getRange(i + 2, 6).getValue();
       var type = sh.getRange(i + 2, 2).getValue();
@@ -301,6 +315,11 @@ function isAdmin_(key) {
   if (!key || !real) return false;
   if (!hit_("admin-try", 30, 600)) return false;
   return String(key) === real;
+}
+
+function sha_(s) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(s))
+    .map(function (x) { return ((x + 256) % 256).toString(16).padStart(2, "0"); }).join("");
 }
 
 function hit_(key, limit, seconds) {

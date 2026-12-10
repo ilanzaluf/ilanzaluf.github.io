@@ -41,16 +41,23 @@
           var it = { id: String(Date.now()), type: b.type, created: Date.now(), name: b.name, text: b.text };
           if (b.image) { it.url = "data:" + b.image.mime + ";base64," + b.image.data; it.w = b.image.w; it.h = b.image.h; }
           if (b.youtube) it.fileId = b.youtube;
-          d.items.unshift(it); save(d); return wait({ ok: true, item: it });
+          it.tok = "t" + it.id;
+          d.items.unshift(it); save(d); return wait({ ok: true, id: it.id, token: it.tok });
         }
         if (b.action === "videoSession") return wait({ ok: true, demo: true });
         if (b.action === "addVideo") {
           // demo only: the video lives in this tab's memory until reload
-          demoVideos.unshift({ id: "v" + Date.now(), type: "video", created: Date.now(), name: b.name, text: b.text, url: b.demoUrl });
-          return wait({ ok: true });
+          var vid = "v" + Date.now();
+          demoVideos.unshift({ id: vid, type: "video", created: Date.now(), name: b.name, text: b.text, url: b.demoUrl });
+          return wait({ ok: true, id: vid, token: "t" + vid });
         }
         if (b.action === "checkKey") return wait({ ok: true });
         if (b.action === "saveSettings") { d.settings = Object.assign(d.settings || {}, b.settings); save(d); return wait({ ok: true }); }
+        if (b.action === "selfDelete") {
+          if (b.token !== "t" + b.id) return wait({ ok: false, error: "auth" });
+          demoVideos = demoVideos.filter(function (x) { return x.id !== b.id; });
+          d.items = d.items.filter(function (x) { return x.id !== b.id; }); save(d); return wait({ ok: true });
+        }
         if (b.action === "hide") { d.items = d.items.filter(function (x) { return x.id !== b.id; }); save(d); return wait({ ok: true }); }
         return wait({ ok: false, error: "bad" });
       }
@@ -204,13 +211,13 @@
     });
     items.forEach(function (it) {
       if (it.type === "photo") {
-        gallery.push({ kind: "image", thumb: imgSources(it, 500), big: imgSources(it, 1600), caption: caption(it) });
+        gallery.push({ kind: "image", item: it.id, thumb: imgSources(it, 500), big: imgSources(it, 1600), caption: caption(it) });
       } else if (it.type === "video") {
         var id = encodeURIComponent(it.fileId || "");
-        gallery.push({ kind: "drive", id: it.fileId, url: it.url, caption: caption(it),
+        gallery.push({ kind: "drive", item: it.id, id: it.fileId, url: it.url, caption: caption(it),
           thumb: it.fileId ? ["https://drive.google.com/thumbnail?id=" + id + "&sz=w500", "https://lh3.googleusercontent.com/d/" + id + "=w500"] : [] });
       } else if (it.type === "youtube" && /^[\w-]{11}$/.test(it.fileId || "")) {
-        gallery.push({ kind: "youtube", id: it.fileId, caption: caption(it),
+        gallery.push({ kind: "youtube", item: it.id, id: it.fileId, caption: caption(it),
           thumb: ["https://i.ytimg.com/vi/" + it.fileId + "/hqdefault.jpg"] });
       }
     });
@@ -246,6 +253,12 @@
       var n = document.createElement("b"); n.textContent = it.name || "";
       var d = document.createElement("span"); d.textContent = fmtDate(it.created);
       who.appendChild(n); who.appendChild(d); card.appendChild(who);
+      if (mine()[it.id]) {
+        var del = document.createElement("button"); del.type = "button"; del.className = "self-del";
+        del.textContent = "מחיקת הזיכרון ששיתפתי";
+        del.addEventListener("click", function () { deleteMine(it.id, "הזיכרון"); });
+        card.appendChild(del);
+      }
       list.appendChild(card);
     });
     $("#memEmpty").hidden = mems.length > 0;
@@ -309,6 +322,8 @@
     }
     lbMedia.appendChild(el);
     $("#lbCap").textContent = g.caption || "";
+    lbCurrent = g.item || null;
+    $("#lbDel").hidden = !(g.item && mine()[g.item]);
   }
   function showLb() { if (gallery[lbIndex]) showMedia(gallery[lbIndex]); }
   function openLightbox(i) {
@@ -320,6 +335,22 @@
     showMedia(g); if (!lb.open) lb.showModal();
   }
   lb.addEventListener("close", function () { lbMedia.innerHTML = ""; });
+  var lbCurrent = null;
+  $("#lbDel").addEventListener("click", function () { if (lbCurrent) deleteMine(lbCurrent, "הפריט"); });
+
+  /* ---------------- deleting your own uploads ---------------- */
+  // Each upload returns a secret token; this phone keeps it, so only the uploader sees a delete button.
+  function mine() { try { return JSON.parse(getLS("mem-mine") || "{}"); } catch (e) { return {}; } }
+  function remember(res) { if (res && res.id && res.token) { var m = mine(); m[res.id] = res.token; setLS("mem-mine", JSON.stringify(m)); } }
+  function forget(id) { var m = mine(); delete m[id]; setLS("mem-mine", JSON.stringify(m)); }
+  function deleteMine(id, what) {
+    var tok = mine()[id]; if (!tok) return;
+    if (!confirm("למחוק את " + what + " מהאתר? אי אפשר לבטל.")) return;
+    backend.post({ action: "selfDelete", id: id, token: tok }).then(function (r) {
+      if (r && r.ok) { forget(id); if (lb.open) lb.close(); toast("נמחק"); refresh(); }
+      else toast("לא הצלחנו למחוק. נסו שוב בעוד רגע.");
+    }).catch(function () { toast("לא הצלחנו למחוק. נסו שוב בעוד רגע."); });
+  }
   function step(d) {
     if (lbSingle || gallery.length < 2) return;
     lbIndex = (lbIndex + d + gallery.length) % gallery.length; showLb();
@@ -489,7 +520,7 @@
           return backend.post(Object.assign({}, base, { image: image }));
         });
         return p.then(function (res) {
-          if (res && res.ok) done++; else failed = (res && res.error) || "spam";
+          if (res && res.ok) { done++; remember(res); } else failed = (res && res.error) || "spam";
         }).catch(function (err) { failed = (err && err.message) || "spam"; });
       });
     });

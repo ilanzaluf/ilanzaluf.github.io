@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600&family=Frank+Ruhl+Libre:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <div class="page">
@@ -111,6 +111,7 @@
     <!-- מלכודת לבוטים: אנשים לא רואים את השדה הזה -->
     <label class="hp" aria-hidden="true">אתר<input type="text" id="hpInput" tabindex="-1" autocomplete="off"></label>
 
+    <p class="hint">מה שתשלחו יופיע באתר מיד. אם תתחרטו, אפשר למחוק אותו מהטלפון הזה.</p>
     <p class="form-msg" id="formMsg" role="status"></p>
     <button class="btn btn-primary wide" id="submitBtn" type="submit">שליחה</button>
   </form>
@@ -123,13 +124,14 @@
   <figure>
     <div class="lb-media" id="lbMedia"></div>
     <figcaption id="lbCap"></figcaption>
+    <button type="button" class="lb-del" id="lbDel" hidden>מחיקת מה ששיתפתי</button>
   </figure>
   <button type="button" class="nav next" id="lbNext" aria-label="הבאה">&#8249;</button>
 </dialog>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="content.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="content.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
