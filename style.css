@@ -56,7 +56,8 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 .portrait {
   position: relative; z-index: 1;
   width: 138px; height: 138px;
-  margin: -69px auto 0;
+  margin: -69px 0 0;
+  margin-inline: 22px auto;   /* on the right (RTL start), so it does not cover faces in the cover photo */
   border-radius: 50%;
   border: 5px solid var(--paper);
   background: var(--accent-soft) center / cover no-repeat;
