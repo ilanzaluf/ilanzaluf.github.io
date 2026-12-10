@@ -27,7 +27,7 @@
   .tabsbar { flex-wrap: wrap; }
   .hero-slot { padding: 6px 0 22px; border-bottom: 1px solid var(--line); }
   .hero-slot h3 { font-size: 17px; margin: 14px 0 8px; }
-  .pv-cover { height: 150px; border-radius: 12px; background: linear-gradient(165deg, #f4f4f2, #c4c6c6) center / cover no-repeat; }
+  .pv-cover { max-width: 375px; margin: 0 auto; aspect-ratio: 375 / 218; border-radius: 12px; background: linear-gradient(165deg, #f4f4f2, #c4c6c6) center / cover no-repeat; }
   .pv-profile { width: 138px; height: 138px; border-radius: 50%; margin: 0 auto; background: var(--accent-soft) center / cover no-repeat; border: 5px solid #fff; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
   .slot-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .slot-actions .btn { flex: 1; min-width: 120px; }
@@ -81,7 +81,7 @@
       <div class="hero-slot" data-slot="cover">
         <h3>התמונה הרחבה למעלה</h3>
         <div class="pv-cover"></div>
-        <label class="field" style="margin:10px 0 0"><span class="hint">גררו כדי לבחור איזה חלק מהתמונה ייראה (למעלה / למטה)</span>
+        <label class="field" style="margin:10px 0 0"><span class="hint">כך היא תיראה בטלפון. גררו כדי לבחור איזה חלק מהתמונה ייראה (למעלה / למטה)</span>
           <input type="range" class="pos" min="0" max="100" value="50" aria-label="מיקום התמונה"></label>
         <input type="file" accept="image/*" hidden>
         <div class="slot-actions">
