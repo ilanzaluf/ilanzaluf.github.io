@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Assistant:wght@400;600&family=Frank+Ruhl+Libre:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div class="page">
@@ -42,7 +42,7 @@
 
   <nav class="tabs" role="tablist" aria-label="תוכן הדף">
     <button class="tab" role="tab" id="t-story" aria-controls="story" data-tab="story">סיפור חיים</button>
-    <button class="tab" role="tab" id="t-photos" aria-controls="photos" data-tab="photos">תמונות</button>
+    <button class="tab" role="tab" id="t-photos" aria-controls="photos" data-tab="photos">תמונות וסרטונים</button>
     <button class="tab" role="tab" id="t-memories" aria-controls="memories" data-tab="memories">הזכרונות שלכם</button>
     <button class="tab" role="tab" id="t-timeline" aria-controls="timeline" data-tab="timeline" hidden>ציר זמן</button>
   </nav>
@@ -55,10 +55,10 @@
     <section class="panel" id="photos" role="tabpanel" aria-labelledby="t-photos" hidden>
       <button class="btn btn-add" type="button" data-open="photo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-        הוסיפו תמונה
+        הוסיפו תמונה או סרטון
       </button>
       <div class="grid" id="grid"></div>
-      <p class="empty" id="gridEmpty" hidden>עדיין אין כאן תמונות. אפשר להיות הראשונים לשתף.</p>
+      <p class="empty" id="gridEmpty" hidden>עדיין אין כאן תמונות או סרטונים. אפשר להיות הראשונים לשתף.</p>
     </section>
 
     <section class="panel" id="memories" role="tabpanel" aria-labelledby="t-memories" hidden>
@@ -93,6 +93,11 @@
     </label>
     <div class="previews" id="previews"></div>
 
+    <label class="field" id="ytField">
+      <span class="label">או קישור מיוטיוב <span class="opt">(לא חובה)</span></span>
+      <input type="url" id="ytInput" dir="ltr" inputmode="url" autocomplete="off" placeholder="https://youtu.be/...">
+    </label>
+
     <label class="field" id="textField">
       <span class="label" id="textLabel">כמה מילים</span>
       <textarea id="textInput" rows="5" maxlength="3000"></textarea>
@@ -116,7 +121,7 @@
   <button type="button" class="x" data-close aria-label="סגירה">&times;</button>
   <button type="button" class="nav prev" id="lbPrev" aria-label="הקודמת">&#8250;</button>
   <figure>
-    <img id="lbImg" alt="">
+    <div class="lb-media" id="lbMedia"></div>
     <figcaption id="lbCap"></figcaption>
   </figure>
   <button type="button" class="nav next" id="lbNext" aria-label="הבאה">&#8249;</button>
@@ -124,7 +129,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="content.js"></script>
-<script src="app.js"></script>
+<script src="content.js?v=2"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

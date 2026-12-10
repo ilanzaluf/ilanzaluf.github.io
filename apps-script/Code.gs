@@ -12,6 +12,7 @@ var HEADERS = ["id", "type", "created", "name", "text", "fileId", "w", "h", "hid
 var MAX_IMAGE_B64 = 6 * 1024 * 1024;   // ~4.5MB after decoding; the site sends ~300KB
 var MAX_TEXT = 3000;
 var MAX_NAME = 60;
+var MAX_VIDEO = 150 * 1024 * 1024;     // 150MB, about a minute and a half from a phone
 
 function props_() { return PropertiesService.getScriptProperties(); }
 function cache_() { return CacheService.getScriptCache(); }
@@ -57,6 +58,8 @@ function doPost(e) {
   try {
     switch (b.action) {
       case "add": return json_(add_(b));
+      case "videoSession": return json_(videoSession_(b));
+      case "addVideo": return json_(addVideo_(b));
       case "candle": return json_(candle_(b));
       case "checkKey": return json_({ ok: isAdmin_(b.key) });
       case "hide": return json_(hide_(b));
@@ -95,8 +98,9 @@ function candles_() {
 function add_(b) {
   if (b.hp) return { ok: false, error: "spam" };              // honeypot field was filled -> bot
   if (Number(b.t) < 1500) return { ok: false, error: "spam" }; // form sent faster than a human can
-  var type = b.type === "photo" ? "photo" : b.type === "memory" ? "memory" : "";
+  var type = ["photo", "memory", "youtube"].indexOf(b.type) >= 0 ? b.type : "";
   if (!type) return { ok: false, error: "bad" };
+  if (type === "youtube" && !/^[\w-]{11}$/.test(String(b.youtube || ""))) return { ok: false, error: "yt" };
 
   var name = clean_(b.name, MAX_NAME);
   var text = clean_(b.text, type === "photo" ? 300 : MAX_TEXT);
@@ -108,8 +112,8 @@ function add_(b) {
   if (!hit_("d:" + device, 25, 600)) return { ok: false, error: "rate" };
   if (!hit_("all", 80, 600)) return { ok: false, error: "rate" };
 
-  var fileId = "", w = "", h = "";
-  if (b.image) {
+  var fileId = type === "youtube" ? String(b.youtube) : "", w = "", h = "";
+  if (b.image && type !== "youtube") {
     var img = b.image;
     if (["image/jpeg", "image/png", "image/webp"].indexOf(img.mime) < 0) return { ok: false, error: "type" };
     if (typeof img.data !== "string" || img.data.length > MAX_IMAGE_B64) return { ok: false, error: "big" };
@@ -122,6 +126,10 @@ function add_(b) {
     w = Number(img.w) || ""; h = Number(img.h) || "";
   }
 
+  return { ok: true, id: appendItem_(type, name, text, fileId, w, h, device) };
+}
+
+function appendItem_(type, name, text, fileId, w, h, device) {
   var id = Utilities.getUuid();
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
@@ -130,6 +138,63 @@ function add_(b) {
       .appendRow([id, type, Date.now(), safeCell_(name), safeCell_(text), fileId, w, h, false, device]);
   } finally { lock.releaseLock(); }
   cache_().remove("list");
+  return id;
+}
+
+/*
+ * Videos are too big to pass through this script, so the phone uploads them straight to Drive:
+ * 1. videoSession_: we open a Drive "resumable upload" for one file in our folder and hand the phone its address.
+ * 2. the phone sends the video to that address.
+ * 3. addVideo_: we ask Drive whether the upload finished, check the file, and publish it.
+ */
+function videoSession_(b) {
+  if (b.hp || Number(b.t) < 1500) return { ok: false, error: "spam" };
+  var size = Number(b.size), mime = String(b.mime || "");
+  if (!(size > 0) || size > MAX_VIDEO) return { ok: false, error: "vbig" };
+  if (!/^video\/[\w.+-]+$/.test(mime)) return { ok: false, error: "type" };
+  var device = String(b.device || "").slice(0, 40);
+  if (!hit_("v:" + device, 6, 600) || !hit_("vall", 25, 600)) return { ok: false, error: "rate" };
+
+  var headers = {
+    Authorization: "Bearer " + ScriptApp.getOAuthToken(),
+    "X-Upload-Content-Type": mime,
+    "X-Upload-Content-Length": String(size)
+  };
+  var origin = String(b.origin || "");
+  if (/^https?:\/\/[\w.-]+(:\d+)?$/.test(origin)) headers.Origin = origin; // lets the browser upload from the site
+  var res = UrlFetchApp.fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable", {
+    method: "post",
+    contentType: "application/json; charset=UTF-8",
+    payload: JSON.stringify({ name: "video-" + Date.now(), mimeType: mime, parents: [props_().getProperty("FOLDER_ID")] }),
+    headers: headers,
+    muteHttpExceptions: true
+  });
+  var h = res.getAllHeaders();
+  var url = h.Location || h.location;
+  if (res.getResponseCode() !== 200 || !url) return { ok: false, error: "server" };
+  var token = Utilities.getUuid();
+  cache_().put("vs:" + token, JSON.stringify({ url: url, size: size, device: device }), 21600);
+  return { ok: true, uploadUrl: url, token: token };
+}
+
+function addVideo_(b) {
+  var raw = cache_().get("vs:" + String(b.token || ""));
+  if (!raw) return { ok: false, error: "spam" };
+  var s = JSON.parse(raw);
+  // Ask Drive for the upload's status; when complete it answers with the new file.
+  var res = UrlFetchApp.fetch(s.url, {
+    method: "put", headers: { "Content-Range": "bytes */" + s.size }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200 && res.getResponseCode() !== 201) return { ok: false, error: "vfail" };
+  var fileId = JSON.parse(res.getContentText()).id;
+  var file = DriveApp.getFileById(fileId);
+  if (file.getSize() > MAX_VIDEO || file.getMimeType().indexOf("video/") !== 0) {
+    file.setTrashed(true);
+    return { ok: false, error: "type" };
+  }
+  cache_().remove("vs:" + b.token);   // a token publishes one video only
+  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  var id = appendItem_("video", clean_(b.name, MAX_NAME), clean_(b.text, 300), fileId, "", "", s.device);
   return { ok: true, id: id };
 }
 
@@ -157,7 +222,8 @@ function hide_(b) {
     if (String(ids[i][0]) === String(b.id)) {
       sh.getRange(i + 2, 9).setValue(true);
       var fileId = sh.getRange(i + 2, 6).getValue();
-      if (fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) {} }
+      var type = sh.getRange(i + 2, 2).getValue();
+      if (fileId && type !== "youtube") { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (err) {} }
       cache_().remove("list");
       return { ok: true };
     }

@@ -27,19 +27,27 @@
   } : demoBackend();
 
   // Local demo mode: used only until apiUrl is set, so the page can be tried before setup.
+  var demoVideos = [];
   function demoBackend() {
     function load() { try { return JSON.parse(getLS("mem-demo") || "{}"); } catch (e) { return {}; } }
     function save(d) { setLS("mem-demo", JSON.stringify(d)); }
     function wait(v) { return new Promise(function (res) { setTimeout(function () { res(v); }, 250); }); }
     return {
-      list: function () { var d = load(); return wait({ ok: true, items: d.items || [], candles: d.candles || 0 }); },
+      list: function () { var d = load(); return wait({ ok: true, items: demoVideos.concat(d.items || []), candles: d.candles || 0 }); },
       post: function (b) {
         var d = load(); d.items = d.items || [];
         if (b.action === "candle") { d.candles = (d.candles || 0) + 1; save(d); return wait({ ok: true, candles: d.candles }); }
         if (b.action === "add") {
           var it = { id: String(Date.now()), type: b.type, created: Date.now(), name: b.name, text: b.text };
           if (b.image) { it.url = "data:" + b.image.mime + ";base64," + b.image.data; it.w = b.image.w; it.h = b.image.h; }
+          if (b.youtube) it.fileId = b.youtube;
           d.items.unshift(it); save(d); return wait({ ok: true, item: it });
+        }
+        if (b.action === "videoSession") return wait({ ok: true, demo: true });
+        if (b.action === "addVideo") {
+          // demo only: the video lives in this tab's memory until reload
+          demoVideos.unshift({ id: "v" + Date.now(), type: "video", created: Date.now(), name: b.name, text: b.text, url: b.demoUrl });
+          return wait({ ok: true });
         }
         if (b.action === "checkKey") return wait({ ok: true });
         if (b.action === "hide") { d.items = d.items.filter(function (x) { return x.id !== b.id; }); save(d); return wait({ ok: true }); }
@@ -66,7 +74,7 @@
     img.classList.add("loading");
     img.onload = function () { img.classList.remove("loading"); };
     function next() {
-      if (i >= sources.length) { img.classList.remove("loading"); return; }
+      if (i >= sources.length) { img.classList.remove("loading"); img.style.visibility = "hidden"; return; } // e.g. video still processing: dark tile stays
       var s = sources[i++];
       if (s.indexOf("api:") === 0) {
         fetch(API + "?action=img&id=" + encodeURIComponent(s.slice(4)))
@@ -138,7 +146,13 @@
   }
 
   /* ---------------- dynamic data ---------------- */
-  var gallery = []; // [{sources:[...], big:[...], caption}]
+  var gallery = []; // [{kind: image|drive|youtube, thumb:[...], big:[...], id, url, caption}]
+
+  function caption(it) { return [it.text, it.name ? "שותף על ידי " + it.name : ""].filter(Boolean).join(" · "); }
+  function ytId(s) {
+    var m = String(s || "").match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/))([\w-]{11})/);
+    return m ? m[1] : null;
+  }
 
   function fmtDate(ms) {
     try { return new Date(Number(ms)).toLocaleDateString("he-IL", { day: "numeric", month: "long", year: "numeric" }); }
@@ -151,22 +165,30 @@
     var list = $("#memoryList"); list.innerHTML = "";
 
     (C.photos || []).forEach(function (p) {
-      gallery.push({ thumb: [p.src], big: [p.src], caption: p.caption || "" });
+      gallery.push({ kind: "image", thumb: [p.src], big: [p.src], caption: p.caption || "" });
     });
     items.forEach(function (it) {
       if (it.type === "photo") {
-        gallery.push({
-          thumb: imgSources(it, 500), big: imgSources(it, 1600),
-          caption: [it.text, it.name ? "שותף על ידי " + it.name : ""].filter(Boolean).join(" · ")
-        });
+        gallery.push({ kind: "image", thumb: imgSources(it, 500), big: imgSources(it, 1600), caption: caption(it) });
+      } else if (it.type === "video") {
+        var id = encodeURIComponent(it.fileId || "");
+        gallery.push({ kind: "drive", id: it.fileId, url: it.url, caption: caption(it),
+          thumb: it.fileId ? ["https://drive.google.com/thumbnail?id=" + id + "&sz=w500", "https://lh3.googleusercontent.com/d/" + id + "=w500"] : [] });
+      } else if (it.type === "youtube" && /^[\w-]{11}$/.test(it.fileId || "")) {
+        gallery.push({ kind: "youtube", id: it.fileId, caption: caption(it),
+          thumb: ["https://i.ytimg.com/vi/" + it.fileId + "/hqdefault.jpg"] });
       }
     });
     gallery.forEach(function (g, i) {
       var b = document.createElement("button");
-      b.type = "button"; b.setAttribute("aria-label", g.caption || "תמונה " + (i + 1));
+      b.type = "button"; b.setAttribute("aria-label", g.caption || (g.kind === "image" ? "תמונה " : "סרטון ") + (i + 1));
       var img = document.createElement("img"); img.alt = ""; img.loading = "lazy"; img.decoding = "async";
-      setImg(img, g.thumb);
+      if (g.thumb.length) setImg(img, g.thumb);
       b.appendChild(img);
+      if (g.kind !== "image") {
+        b.className = "is-video";
+        var play = document.createElement("span"); play.className = "play"; b.appendChild(play);
+      }
       b.addEventListener("click", function () { openLightbox(i); });
       grid.appendChild(b);
     });
@@ -181,7 +203,7 @@
         setImg(pi, imgSources(it, 1000));
         pb.appendChild(pi);
         var big = imgSources(it, 1600);
-        pb.addEventListener("click", function () { openSingle(big, it.name ? "שותף על ידי " + it.name : ""); });
+        pb.addEventListener("click", function () { openSingle({ kind: "image", big: big, caption: it.name ? "שותף על ידי " + it.name : "" }); });
         card.appendChild(pb);
       }
       var p = document.createElement("p"); p.textContent = it.text || ""; card.appendChild(p);
@@ -232,21 +254,36 @@
   });
 
   /* ---------------- lightbox ---------------- */
-  var lb = $("#lightbox"), lbImg = $("#lbImg"), lbIndex = 0, lbSingle = false;
-  function showLb() {
-    var g = gallery[lbIndex]; if (!g) return;
-    lbImg.removeAttribute("src"); setImg(lbImg, g.big);
+  var lb = $("#lightbox"), lbMedia = $("#lbMedia"), lbIndex = 0, lbSingle = false;
+  function showMedia(g) {
+    lbMedia.innerHTML = ""; // also stops any video that was playing
+    var el;
+    if (g.kind === "image") {
+      el = document.createElement("img"); el.alt = ""; setImg(el, g.big);
+    } else if (g.kind === "drive" && g.url) {
+      el = document.createElement("video"); el.src = g.url; el.controls = true; el.playsInline = true;
+    } else {
+      el = document.createElement("iframe");
+      el.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+      el.allowFullscreen = true;
+      el.title = "סרטון";
+      el.src = g.kind === "youtube"
+        ? "https://www.youtube-nocookie.com/embed/" + encodeURIComponent(g.id) + "?rel=0&playsinline=1"
+        : "https://drive.google.com/file/d/" + encodeURIComponent(g.id) + "/preview";
+    }
+    lbMedia.appendChild(el);
     $("#lbCap").textContent = g.caption || "";
   }
+  function showLb() { if (gallery[lbIndex]) showMedia(gallery[lbIndex]); }
   function openLightbox(i) {
     lbIndex = i; lbSingle = false; $("#lbPrev").hidden = $("#lbNext").hidden = gallery.length < 2;
     showLb(); if (!lb.open) lb.showModal();
   }
-  function openSingle(sources, caption) {
+  function openSingle(g) {
     lbSingle = true; $("#lbPrev").hidden = $("#lbNext").hidden = true;
-    lbImg.removeAttribute("src"); setImg(lbImg, sources); $("#lbCap").textContent = caption || "";
-    if (!lb.open) lb.showModal();
+    showMedia(g); if (!lb.open) lb.showModal();
   }
+  lb.addEventListener("close", function () { lbMedia.innerHTML = ""; });
   function step(d) {
     if (lbSingle || gallery.length < 2) return;
     lbIndex = (lbIndex + d + gallery.length) % gallery.length; showLb();
@@ -280,11 +317,13 @@
   function openSheet(kind) {
     mode = kind; openedAt = Date.now(); form.reset(); $("#previews").innerHTML = ""; msg("");
     var photo = kind === "photo";
-    $("#sheetTitle").textContent = photo ? "הוספת תמונות" : "שיתוף זיכרון";
-    $("#fileLabel").innerHTML = photo ? "תמונות" : 'תמונה <span class="opt">(לא חובה)</span>';
-    $("#fileHint").textContent = photo ? "אפשר לבחור עד " + MAX_FILES + " תמונות בבת אחת" : "";
+    $("#sheetTitle").textContent = photo ? "הוספת תמונות וסרטונים" : "שיתוף זיכרון";
+    $("#fileLabel").innerHTML = photo ? "תמונות או סרטונים" : 'תמונה <span class="opt">(לא חובה)</span>';
+    $("#fileHint").textContent = photo ? "עד " + MAX_FILES + " קבצים בבת אחת. סרטון: עד דקה וחצי." : "";
     fileInput.multiple = photo;
-    $("#textLabel").innerHTML = photo ? 'כמה מילים על התמונה <span class="opt">(לא חובה)</span>' : "הזיכרון שלכם";
+    fileInput.accept = photo ? "image/*,video/*" : "image/*";
+    $("#ytField").hidden = !photo;
+    $("#textLabel").innerHTML = photo ? 'כמה מילים <span class="opt">(לא חובה)</span>' : "הזיכרון שלכם";
     $("#textInput").maxLength = photo ? 300 : 3000;
     $("#textInput").rows = photo ? 2 : 6;
     $("#textInput").placeholder = photo ? "איפה, מתי, מי בתמונה…" : "סיפור, רגע, משפט שלו שנשאר איתכם…";
@@ -296,17 +335,55 @@
   sheet.addEventListener("click", function (e) { if (e.target === sheet && !busy) sheet.close(); });
   sheet.addEventListener("cancel", function (e) { if (busy) e.preventDefault(); });
 
+  function isVideo(f) { return /^video\//.test(f.type) || /\.(mp4|mov|m4v|webm|3gp)$/i.test(f.name); }
+
   fileInput.addEventListener("change", function () {
     var box = $("#previews"); box.innerHTML = ""; msg("");
     var files = Array.prototype.slice.call(fileInput.files || []);
-    if (files.length > MAX_FILES) msg("נבחרו " + files.length + " תמונות. יעלו רק " + MAX_FILES + " הראשונות.");
+    if (files.length > MAX_FILES) msg("נבחרו " + files.length + " קבצים. יעלו רק " + MAX_FILES + " הראשונים.");
     files.slice(0, MAX_FILES).forEach(function (f) {
+      if (isVideo(f)) { var v = document.createElement("span"); v.className = "vthumb"; v.textContent = "סרטון"; box.appendChild(v); return; }
       var u = URL.createObjectURL(f); var i = new Image(); i.src = u; i.alt = "";
       i.onload = function () { URL.revokeObjectURL(u); };
       i.onerror = function () { URL.revokeObjectURL(u); i.remove(); };
       box.appendChild(i);
     });
   });
+
+  var MAX_VIDEO = 150 * 1024 * 1024, MAX_SECONDS = 95;
+  // Reject long or huge videos on the phone, before anything is uploaded.
+  function checkVideo(file) {
+    if (file.size > MAX_VIDEO) return Promise.reject(new Error("vbig"));
+    return new Promise(function (resolve, reject) {
+      var u = URL.createObjectURL(file), v = document.createElement("video"), settled = false;
+      function end(err) { if (settled) return; settled = true; URL.revokeObjectURL(u); err ? reject(err) : resolve(); }
+      v.preload = "metadata"; v.muted = true;
+      v.onloadedmetadata = function () { end(v.duration > MAX_SECONDS && isFinite(v.duration) ? new Error("vlong") : null); };
+      v.onerror = function () { end(null); };   // can't read it here (e.g. codec): size limit still applies
+      setTimeout(function () { end(null); }, 5000);
+      v.src = u;
+    });
+  }
+
+  // Videos go straight from the phone to Google Drive (see apps-script/Code.gs).
+  function uploadVideo(file, base, onProgress) {
+    var mime = file.type || "video/mp4";
+    return checkVideo(file).then(function () {
+      return backend.post(Object.assign({}, base, { action: "videoSession", size: file.size, mime: mime, origin: location.origin }));
+    }).then(function (res) {
+      if (!res || !res.ok) throw new Error((res && res.error) || "spam");
+      if (res.demo) return backend.post(Object.assign({}, base, { action: "addVideo", demoUrl: URL.createObjectURL(file) }));
+      return new Promise(function (resolve) {
+        var x = new XMLHttpRequest();
+        x.open("PUT", res.uploadUrl);
+        x.upload.onprogress = function (e) { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+        x.onloadend = function () { resolve(); }; // the script checks with Drive whether it really arrived
+        x.send(file);
+      }).then(function () {
+        return backend.post(Object.assign({}, base, { action: "addVideo", token: res.token }));
+      });
+    });
+  }
 
   // Shrink photos on the phone before upload: max 1600px, JPEG. Keeps Drive tidy and uploads fast.
   function compress(file) {
@@ -332,9 +409,13 @@
     rate: "היו הרבה העלאות בדקות האחרונות. נסו שוב בעוד כמה דקות.",
     big: "התמונה גדולה מדי.",
     read: "לא הצלחנו לקרוא את אחת התמונות. נסו תמונה אחרת.",
-    type: "אפשר להעלות רק תמונות.",
+    type: "אפשר להעלות רק תמונות וסרטונים.",
+    vbig: "הסרטון גדול מדי (עד 150MB). אפשר להעלות אותו ליוטיוב ולהדביק כאן קישור.",
+    vlong: "הסרטון ארוך מדקה וחצי. אפשר לקצר אותו בטלפון, או להעלות ליוטיוב ולהדביק כאן קישור.",
+    vfail: "העלאת הסרטון לא הושלמה. נסו שוב, רצוי בוויי־פיי.",
+    yt: "הקישור מיוטיוב לא נראה תקין.",
     text: "נא לכתוב כמה מילים.",
-    nofile: "נא לבחור תמונה.",
+    nofile: "נא לבחור תמונה או סרטון, או להדביק קישור מיוטיוב.",
     spam: "משהו השתבש. נסו שוב בעוד רגע."
   };
 
@@ -343,26 +424,33 @@
     var name = $("#nameInput").value.trim().slice(0, 60);
     var text = $("#textInput").value.trim();
     var files = Array.prototype.slice.call(fileInput.files || []).slice(0, mode === "photo" ? MAX_FILES : 1);
-    if (mode === "photo" && !files.length) return msg(ERR.nofile, true);
+    var ytRaw = mode === "photo" ? $("#ytInput").value.trim() : "";
+    var yt = ytRaw ? ytId(ytRaw) : null;
+    if (ytRaw && !yt) return msg(ERR.yt, true);
+    if (mode === "photo" && !files.length && !yt) return msg(ERR.nofile, true);
     if (mode === "memory" && text.length < 2) return msg(ERR.text, true);
-    if (files.some(function (f) { return f.type && f.type.indexOf("image/") !== 0; })) return msg(ERR.type, true);
+    if (mode === "memory" && files.some(isVideo)) return msg("לזיכרון אפשר לצרף תמונה. סרטונים מעלים בלשונית התמונות.", true);
+    if (files.some(function (f) { return f.type && !/^(image|video)\//.test(f.type); })) return msg(ERR.type, true);
 
     var base = { action: "add", type: mode, name: name, text: text, hp: $("#hpInput").value, t: Date.now() - openedAt, device: deviceId() };
     busy = true; $("#submitBtn").disabled = true;
 
-    var jobs = mode === "memory" ? [files[0] || null] : files;
+    var jobs = mode === "memory" ? [files[0] || null] : files.slice();
+    if (yt) jobs.push("yt");
     var done = 0, failed = null;
     var chain = Promise.resolve();
     jobs.forEach(function (f, i) {
       chain = chain.then(function () {
         if (failed) return;
-        msg(jobs.length > 1 ? "מעלה " + (i + 1) + " מתוך " + jobs.length + "…" : "שולח…");
-        var p = f ? compress(f) : Promise.resolve(null);
-        return p.then(function (image) {
-          var body = Object.assign({}, base, { image: image });
-          if (mode === "photo" && i > 0) body.text = text; // same caption for the batch
-          return backend.post(body);
-        }).then(function (res) {
+        var label = jobs.length > 1 ? "מעלה " + (i + 1) + " מתוך " + jobs.length : "שולח";
+        msg(label + "…");
+        var p;
+        if (f === "yt") p = backend.post(Object.assign({}, base, { type: "youtube", youtube: yt }));
+        else if (f && isVideo(f)) p = uploadVideo(f, base, function (r) { msg(label + " · סרטון " + Math.round(r * 100) + "%"); });
+        else p = (f ? compress(f) : Promise.resolve(null)).then(function (image) {
+          return backend.post(Object.assign({}, base, { image: image }));
+        });
+        return p.then(function (res) {
           if (res && res.ok) done++; else failed = (res && res.error) || "spam";
         }).catch(function (err) { failed = (err && err.message) || "spam"; });
       });
@@ -371,7 +459,7 @@
       busy = false; $("#submitBtn").disabled = false;
       if (done) {
         sheet.close();
-        toast(mode === "memory" ? "הזיכרון נוסף. תודה ששיתפת" : (done > 1 ? done + " תמונות נוספו. תודה" : "התמונה נוספה. תודה"));
+        toast(mode === "memory" ? "הזיכרון נוסף. תודה ששיתפת" : (done > 1 ? done + " פריטים נוספו. תודה" : "נוסף לגלריה. תודה"));
         refresh();
       }
       if (failed) {

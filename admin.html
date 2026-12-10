@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>ניהול</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <style>
   .wrap { padding: 24px 20px 60px; }
   h1 { font-size: 28px; }
@@ -33,7 +33,7 @@
   <div id="list" hidden></div>
 </div>
 
-<script src="content.js"></script>
+<script src="content.js?v=2"></script>
 <script>
 (function () {
   var C = window.MEMORIAL || {}, API = (C.apiUrl || "").trim();
@@ -53,10 +53,16 @@
       box.appendChild(el("p", "note", "נרות שהודלקו: " + (res.candles || 0)));
       items.forEach(function (it) {
         var row = el("div", "row");
-        if (it.fileId) { var img = el("img"); img.src = "https://lh3.googleusercontent.com/d/" + encodeURIComponent(it.fileId) + "=w200"; img.alt = ""; row.appendChild(img); }
+        var LABEL = { photo: "תמונה", memory: "זיכרון", video: "סרטון", youtube: "יוטיוב" };
+        if (it.fileId) {
+          var img = el("img"); img.alt = "";
+          img.src = it.type === "youtube" ? "https://i.ytimg.com/vi/" + encodeURIComponent(it.fileId) + "/default.jpg"
+            : "https://drive.google.com/thumbnail?id=" + encodeURIComponent(it.fileId) + "&sz=w200";
+          row.appendChild(img);
+        }
         var body = el("div", "body");
-        body.appendChild(el("p", "", it.text || (it.type === "photo" ? "(תמונה)" : "")));
-        body.appendChild(el("div", "meta", (it.type === "photo" ? "תמונה" : "זיכרון") + " · " + (it.name || "ללא שם") + " · " + new Date(Number(it.created)).toLocaleString("he-IL")));
+        body.appendChild(el("p", "", it.text || (it.type !== "memory" ? "(" + LABEL[it.type] + ")" : "")));
+        body.appendChild(el("div", "meta", (LABEL[it.type] || "") + " · " + (it.name || "ללא שם") + " · " + new Date(Number(it.created)).toLocaleString("he-IL")));
         row.appendChild(body);
         var b = el("button", "del", "הסרה");
         b.onclick = function () {
