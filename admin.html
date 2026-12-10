@@ -5,10 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>ניהול</title>
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=4">
 <style>
   .wrap { padding: 24px 20px 60px; }
   h1 { font-size: 28px; }
+  h2 { font-family: var(--serif); font-weight: 500; font-size: 22px; margin: 34px 0 6px; }
   .row { display: flex; gap: 12px; align-items: flex-start; padding: 14px 0; border-bottom: 1px solid var(--line); }
   .row img { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; flex: none; background: var(--line); }
   .row .body { flex: 1; min-width: 0; font-size: 15px; }
@@ -16,12 +17,18 @@
   .row .meta { color: var(--soft); font-size: 13px; }
   .del { border: 1px solid #d9b3a9; color: #a23b2a; background: #fff; border-radius: 999px; padding: 6px 14px; font-size: 14px; flex: none; }
   .note { color: var(--soft); font-size: 15px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .field textarea.tall { min-height: 280px; }
+  .meter { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 6px 0; }
+  .meter span { display: block; height: 100%; background: var(--accent); }
+  .tabsbar { display: flex; gap: 8px; margin: 8px 0 4px; }
+  .tabsbar button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 16px; }
+  .tabsbar button[aria-pressed="true"] { background: var(--night); color: #fff; border-color: var(--night); }
 </style>
 </head>
 <body>
 <div class="page wrap">
   <h1>ניהול הדף</h1>
-  <p class="note">כאן אפשר להסיר תמונה או זיכרון שלא מתאימים. מה שמוסר נעלם מהאתר ועובר לפח של Google Drive (אפשר לשחזר משם 30 יום).</p>
 
   <form id="login">
     <label class="field"><span class="label">קוד ניהול</span>
@@ -30,72 +37,170 @@
     <p class="form-msg err" id="err"></p>
   </form>
 
-  <div id="list" hidden></div>
+  <div id="app" hidden>
+    <div class="tabsbar">
+      <button type="button" data-sec="texts" aria-pressed="true">טקסטים</button>
+      <button type="button" data-sec="items" aria-pressed="false">תמונות וזכרונות</button>
+    </div>
+
+    <!-- עריכת טקסטים -->
+    <section id="sec-texts">
+      <p class="note">השינויים מופיעים באתר מיד אחרי השמירה.</p>
+      <form id="texts">
+        <label class="field"><span class="label">שם</span><input type="text" name="name"></label>
+        <div class="two">
+          <label class="field"><span class="label">שנת לידה</span><input type="text" name="born"></label>
+          <label class="field"><span class="label">שנת פטירה</span><input type="text" name="died"></label>
+        </div>
+        <label class="field"><span class="label">תאריכים עבריים <span class="opt">(לא חובה)</span></span><input type="text" name="hebrewDates"></label>
+        <label class="field"><span class="label">המשפט שמאפיין אותו</span><textarea name="quote" rows="3"></textarea></label>
+        <label class="field"><span class="label">סיפור חיים</span>
+          <textarea name="story" class="tall"></textarea>
+          <span class="hint">שורה ריקה בין פסקה לפסקה.</span></label>
+        <label class="field"><span class="label">ציר זמן <span class="opt">(לא חובה)</span></span>
+          <textarea name="timeline" rows="6" placeholder="1965 | נולד ב...&#10;1990 | התחתן עם..."></textarea>
+          <span class="hint">כל שורה: שנה, קו ישר ( | ), ומה קרה. ריק = הלשונית לא מופיעה.</span></label>
+        <label class="field"><span class="label">שורה בתחתית הדף</span><input type="text" name="footer"></label>
+        <p class="form-msg" id="textsMsg" role="status"></p>
+        <button class="btn btn-primary wide" id="saveBtn">שמירה</button>
+      </form>
+    </section>
+
+    <!-- הסרת פריטים -->
+    <section id="sec-items" hidden>
+      <div id="storage"></div>
+      <p class="note">אפשר להסיר תמונה, סרטון או זיכרון שלא מתאימים. מה שמוסר נעלם מהאתר ועובר לפח של Google Drive (אפשר לשחזר משם 30 יום).</p>
+      <div id="list"></div>
+    </section>
+  </div>
 </div>
 
-<script src="content.js?v=2"></script>
+<script src="content.js?v=4"></script>
 <script>
 (function () {
   var C = window.MEMORIAL || {}, API = (C.apiUrl || "").trim();
-  var post = function (b) { return fetch(API, { method: "POST", body: JSON.stringify(b) }).then(function (r) { return r.json(); }); };
-  var list = function () { return fetch(API + "?action=list&t=" + Date.now()).then(function (r) { return r.json(); }); };
+  var FIELDS = ["name", "born", "died", "hebrewDates", "quote", "story", "timeline", "footer"];
+  var $ = function (s) { return document.querySelector(s); };
+
+  // ---- talking to the Google script (or to the local demo data before setup) ----
+  function demo() { try { return JSON.parse(localStorage.getItem("mem-demo") || "{}"); } catch (e) { return {}; } }
+  function demoSave(d) { try { localStorage.setItem("mem-demo", JSON.stringify(d)); } catch (e) {} }
+  var post = API ? function (b) {
+    return fetch(API, { method: "POST", body: JSON.stringify(b) }).then(function (r) { return r.json(); });
+  } : function (b) {
+    var d = demo();
+    if (b.action === "saveSettings") { d.settings = Object.assign(d.settings || {}, b.settings); demoSave(d); }
+    if (b.action === "hide") { d.items = (d.items || []).filter(function (x) { return x.id !== b.id; }); demoSave(d); }
+    if (b.action === "storage") return Promise.resolve({ ok: true, used: 1.2e9, limit: 15 * 1024 * 1024 * 1024 });
+    return Promise.resolve({ ok: true });
+  };
+  var list = API ? function () {
+    return fetch(API + "?action=list&t=" + Date.now()).then(function (r) { return r.json(); });
+  } : function () { var d = demo(); return Promise.resolve({ ok: true, items: d.items || [], candles: d.candles || 0, settings: d.settings || {} }); };
+
   var key = "";
   try { key = sessionStorage.getItem("mem-admin") || ""; } catch (e) {}
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
-  function render() {
-    var box = document.getElementById("list"); box.innerHTML = "<p class='note'>טוען…</p>";
-    list().then(function (res) {
-      box.innerHTML = "";
-      var items = res.items || [];
-      if (!items.length) box.appendChild(el("p", "note", "אין עדיין תמונות או זכרונות שהועלו."));
-      box.appendChild(el("p", "note", "נרות שהודלקו: " + (res.candles || 0)));
-      items.forEach(function (it) {
-        var row = el("div", "row");
-        var LABEL = { photo: "תמונה", memory: "זיכרון", video: "סרטון", youtube: "יוטיוב" };
-        if (it.fileId) {
-          var img = el("img"); img.alt = "";
-          img.src = it.type === "youtube" ? "https://i.ytimg.com/vi/" + encodeURIComponent(it.fileId) + "/default.jpg"
-            : "https://drive.google.com/thumbnail?id=" + encodeURIComponent(it.fileId) + "&sz=w200";
-          row.appendChild(img);
-        }
-        var body = el("div", "body");
-        body.appendChild(el("p", "", it.text || (it.type !== "memory" ? "(" + LABEL[it.type] + ")" : "")));
-        body.appendChild(el("div", "meta", (LABEL[it.type] || "") + " · " + (it.name || "ללא שם") + " · " + new Date(Number(it.created)).toLocaleString("he-IL")));
-        row.appendChild(body);
-        var b = el("button", "del", "הסרה");
-        b.onclick = function () {
-          if (!confirm("להסיר את הפריט הזה מהאתר?")) return;
-          b.disabled = true;
-          post({ action: "hide", key: key, id: it.id }).then(function (r) {
-            if (r.ok) row.remove(); else { alert("ההסרה נכשלה"); b.disabled = false; }
-          });
-        };
-        row.appendChild(b);
-        box.appendChild(row);
+  // ---- sections ----
+  document.querySelectorAll("[data-sec]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll("[data-sec]").forEach(function (x) {
+        var on = x === b; x.setAttribute("aria-pressed", on); $("#sec-" + x.dataset.sec).hidden = !on;
       });
-    }).catch(function () { box.innerHTML = "<p class='note'>לא הצלחנו לטעון. נסו לרענן.</p>"; });
+    });
+  });
+
+  // ---- texts ----
+  function fillTexts(settings) {
+    var base = {
+      name: C.name, born: C.born, died: C.died, hebrewDates: C.hebrewDates, quote: C.quote, footer: C.footer,
+      story: (C.story || []).join("\n\n"),
+      timeline: (C.timeline || []).map(function (t) { return t.year + " | " + t.text; }).join("\n")
+    };
+    var f = $("#texts");
+    FIELDS.forEach(function (k) {
+      var v = settings && k in settings ? settings[k] : base[k];
+      f.elements[k].value = v == null ? "" : v;
+    });
+  }
+  $("#texts").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var f = e.target, s = {};
+    FIELDS.forEach(function (k) { s[k] = f.elements[k].value.trim(); });
+    $("#saveBtn").disabled = true; $("#textsMsg").textContent = "שומר…";
+    post({ action: "saveSettings", key: key, settings: s }).then(function (r) {
+      $("#textsMsg").textContent = r.ok ? "נשמר. אפשר לרענן את האתר ולראות." : "השמירה נכשלה. נסו שוב.";
+    }).catch(function () { $("#textsMsg").textContent = "השמירה נכשלה. בדקו את החיבור ונסו שוב."; })
+      .then(function () { $("#saveBtn").disabled = false; });
+  });
+
+  // ---- storage meter ----
+  function showStorage() {
+    post({ action: "storage", key: key }).then(function (r) {
+      if (!r.ok) return;
+      var gb = function (n) { return (n / 1073741824).toLocaleString("he-IL", { maximumFractionDigits: 1 }); };
+      var pct = Math.min(100, Math.round(r.used / r.limit * 100));
+      var box = $("#storage"); box.innerHTML = "";
+      box.appendChild(el("p", "note", "נפח בשימוש בחשבון הגוגל: " + gb(r.used) + " מתוך " + gb(r.limit) + "GB (" + pct + "%)"));
+      var m = el("div", "meter"), bar = el("span"); bar.style.width = pct + "%"; m.appendChild(bar); box.appendChild(m);
+    }).catch(function () {});
+  }
+
+  // ---- items ----
+  var LABEL = { photo: "תמונה", memory: "זיכרון", video: "סרטון", youtube: "יוטיוב" };
+  function renderItems(res) {
+    var box = $("#list"); box.innerHTML = "";
+    var items = res.items || [];
+    box.appendChild(el("p", "note", "נרות שהודלקו: " + (res.candles || 0)));
+    if (!items.length) box.appendChild(el("p", "note", "עדיין לא הועלו תמונות, סרטונים או זכרונות."));
+    items.forEach(function (it) {
+      var row = el("div", "row");
+      if (it.fileId) {
+        var img = el("img"); img.alt = "";
+        img.src = it.type === "youtube" ? "https://i.ytimg.com/vi/" + encodeURIComponent(it.fileId) + "/default.jpg"
+          : "https://drive.google.com/thumbnail?id=" + encodeURIComponent(it.fileId) + "&sz=w200";
+        row.appendChild(img);
+      }
+      var body = el("div", "body");
+      body.appendChild(el("p", "", it.text || (it.type !== "memory" ? "(" + LABEL[it.type] + ")" : "")));
+      body.appendChild(el("div", "meta", (LABEL[it.type] || "") + " · " + (it.name || "ללא שם") + " · " + new Date(Number(it.created)).toLocaleString("he-IL")));
+      row.appendChild(body);
+      var b = el("button", "del", "הסרה");
+      b.onclick = function () {
+        if (!confirm("להסיר את הפריט הזה מהאתר?")) return;
+        b.disabled = true;
+        post({ action: "hide", key: key, id: it.id }).then(function (r) {
+          if (r.ok) row.remove(); else { alert("ההסרה נכשלה"); b.disabled = false; }
+        });
+      };
+      row.appendChild(b);
+      box.appendChild(row);
+    });
+  }
+
+  function load() {
+    $("#list").innerHTML = "<p class='note'>טוען…</p>";
+    list().then(function (res) { fillTexts(res.settings || {}); renderItems(res); })
+      .catch(function () { $("#list").innerHTML = "<p class='note'>לא הצלחנו לטעון. נסו לרענן.</p>"; });
+    showStorage();
   }
 
   function enter(k) {
     return post({ action: "checkKey", key: k }).then(function (r) {
       if (!r.ok) throw 0;
       key = k; try { sessionStorage.setItem("mem-admin", k); } catch (e) {}
-      document.getElementById("login").hidden = true;
-      document.getElementById("list").hidden = false;
-      render();
+      $("#login").hidden = true; $("#app").hidden = false;
+      load();
     });
   }
 
-  document.getElementById("login").addEventListener("submit", function (e) {
+  $("#login").addEventListener("submit", function (e) {
     e.preventDefault();
-    if (!API) { document.getElementById("err").textContent = "האתר עוד לא מחובר לגוגל (apiUrl ריק)."; return; }
-    enter(document.getElementById("key").value.trim()).catch(function () {
-      document.getElementById("err").textContent = "הקוד לא נכון.";
-    });
+    enter($("#key").value.trim()).catch(function () { $("#err").textContent = "הקוד לא נכון."; });
   });
-  if (key && API) enter(key).catch(function () {});
+  if (key) enter(key).catch(function () {});
 })();
 </script>
 </body>

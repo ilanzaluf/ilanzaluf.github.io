@@ -160,6 +160,7 @@ h1 {
   font-size: 16px;
   white-space: nowrap;
 }
+@media (max-width: 420px) { .tab { padding-inline: 9px; font-size: 15px; } }
 .tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
 
 /* ---------- Panels ---------- */

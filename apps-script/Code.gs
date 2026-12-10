@@ -8,11 +8,16 @@
 
 var SHEET_ITEMS = "items";
 var SHEET_STATS = "stats";
+var SHEET_SETTINGS = "settings";
+// texts the family can edit from admin.html (limits in characters)
+var SETTING_LIMITS = { name: 120, born: 40, died: 40, hebrewDates: 200, quote: 500, story: 30000, timeline: 8000, footer: 200 };
 var HEADERS = ["id", "type", "created", "name", "text", "fileId", "w", "h", "hidden", "device"];
 var MAX_IMAGE_B64 = 6 * 1024 * 1024;   // ~4.5MB after decoding; the site sends ~300KB
 var MAX_TEXT = 3000;
 var MAX_NAME = 60;
 var MAX_VIDEO = 150 * 1024 * 1024;     // 150MB, about a minute and a half from a phone
+var VIDEO_STOP_AT = 0.85;              // stop accepting videos when the account is 85% full
+var PHOTO_STOP_AT = 0.98;              // and photos at 98%
 
 function props_() { return PropertiesService.getScriptProperties(); }
 function cache_() { return CacheService.getScriptCache(); }
@@ -27,6 +32,8 @@ function setup() {
   }
   var stats = ss.getSheetByName(SHEET_STATS) || ss.insertSheet(SHEET_STATS);
   if (!stats.getRange("A1").getValue()) stats.getRange("A1:B1").setValues([["candles", 0]]);
+
+  settingsSheet_();
 
   var p = props_();
   if (!p.getProperty("FOLDER_ID")) {
@@ -63,6 +70,10 @@ function doPost(e) {
       case "candle": return json_(candle_(b));
       case "checkKey": return json_({ ok: isAdmin_(b.key) });
       case "hide": return json_(hide_(b));
+      case "saveSettings": return json_(saveSettings_(b));
+      case "storage":
+        if (!isAdmin_(b.key)) return json_({ ok: false, error: "auth" });
+        return json_({ ok: true, used: DriveApp.getStorageUsed(), limit: DriveApp.getStorageLimit() });
     }
     return json_({ ok: false, error: "bad" });
   } catch (err) {
@@ -85,10 +96,45 @@ function list_() {
     items.push({ id: String(r[0]), type: r[1], created: Number(r[2]), name: String(r[3]), text: String(r[4]),
                  fileId: String(r[5] || ""), w: r[6], h: r[7] });
   }
-  var out = { ok: true, items: items, candles: candles_() };
+  var out = { ok: true, items: items, candles: candles_(), settings: settings_() };
   var s = JSON.stringify(out);
   if (s.length < 90000) cache_().put("list", s, 120);
   return out;
+}
+
+function settingsSheet_() {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(SHEET_SETTINGS);
+  if (!sh) { sh = ss.insertSheet(SHEET_SETTINGS); sh.appendRow(["key", "value"]); sh.setFrozenRows(1); }
+  return sh;
+}
+
+function settings_() {
+  var sh = settingsSheet_(), out = {};
+  if (sh.getLastRow() < 2) return out;
+  sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach(function (r) {
+    if (SETTING_LIMITS[r[0]]) out[r[0]] = String(r[1]);
+  });
+  return out;
+}
+
+function saveSettings_(b) {
+  if (!isAdmin_(b.key)) return { ok: false, error: "auth" };
+  var incoming = b.settings || {};
+  var current = settings_();
+  Object.keys(SETTING_LIMITS).forEach(function (k) {
+    if (k in incoming) current[k] = String(incoming[k] == null ? "" : incoming[k]).replace(/\r/g, "").slice(0, SETTING_LIMITS[k]);
+  });
+  var rows = Object.keys(current).map(function (k) { return [k, safeCell_(current[k])]; });
+  var sh = settingsSheet_();
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+    if (rows.length) sh.getRange(2, 1, rows.length, 2).setNumberFormat("@").setValues(rows);
+  } finally { lock.releaseLock(); }
+  cache_().remove("list");
+  return { ok: true };
 }
 
 function candles_() {
@@ -119,6 +165,7 @@ function add_(b) {
     if (typeof img.data !== "string" || img.data.length > MAX_IMAGE_B64) return { ok: false, error: "big" };
     var bytes = Utilities.base64Decode(img.data);
     if (!looksLikeImage_(bytes)) return { ok: false, error: "type" };
+    if (DriveApp.getStorageUsed() + bytes.length > DriveApp.getStorageLimit() * PHOTO_STOP_AT) return { ok: false, error: "full" };
     var folder = DriveApp.getFolderById(props_().getProperty("FOLDER_ID"));
     var file = folder.createFile(Utilities.newBlob(bytes, img.mime, "upload-" + Date.now() + ".jpg"));
     file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
@@ -154,6 +201,8 @@ function videoSession_(b) {
   if (!/^video\/[\w.+-]+$/.test(mime)) return { ok: false, error: "type" };
   var device = String(b.device || "").slice(0, 40);
   if (!hit_("v:" + device, 6, 600) || !hit_("vall", 25, 600)) return { ok: false, error: "rate" };
+  // Keep the last 15% of the account for photos: once it's that full, videos go to YouTube links instead.
+  if (DriveApp.getStorageUsed() + size > DriveApp.getStorageLimit() * VIDEO_STOP_AT) return { ok: false, error: "vfull" };
 
   var headers = {
     Authorization: "Bearer " + ScriptApp.getOAuthToken(),

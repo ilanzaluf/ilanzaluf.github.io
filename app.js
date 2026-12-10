@@ -33,7 +33,7 @@
     function save(d) { setLS("mem-demo", JSON.stringify(d)); }
     function wait(v) { return new Promise(function (res) { setTimeout(function () { res(v); }, 250); }); }
     return {
-      list: function () { var d = load(); return wait({ ok: true, items: demoVideos.concat(d.items || []), candles: d.candles || 0 }); },
+      list: function () { var d = load(); return wait({ ok: true, items: demoVideos.concat(d.items || []), candles: d.candles || 0, settings: d.settings || {} }); },
       post: function (b) {
         var d = load(); d.items = d.items || [];
         if (b.action === "candle") { d.candles = (d.candles || 0) + 1; save(d); return wait({ ok: true, candles: d.candles }); }
@@ -50,6 +50,7 @@
           return wait({ ok: true });
         }
         if (b.action === "checkKey") return wait({ ok: true });
+        if (b.action === "saveSettings") { d.settings = Object.assign(d.settings || {}, b.settings); save(d); return wait({ ok: true }); }
         if (b.action === "hide") { d.items = d.items.filter(function (x) { return x.id !== b.id; }); save(d); return wait({ ok: true }); }
         return wait({ ok: false, error: "bad" });
       }
@@ -89,31 +90,65 @@
     next();
   }
 
-  /* ---------------- render: static content ---------------- */
-  document.title = "לזכרו של " + (C.name || "");
-  $("#name").textContent = C.name || "";
-  $("#dates").textContent = [C.born, C.died].filter(Boolean).join(" – ");
-  $("#hebdates").textContent = C.hebrewDates || "";
-  $("#quote").textContent = C.quote || "";
-  $("#footer").textContent = C.footer || "";
-  if (C.coverImage) $("#cover").style.backgroundImage = "url('" + encodeURI(C.coverImage) + "')";
-  if (C.profileImage) $("#portrait").style.backgroundImage = "url('" + encodeURI(C.profileImage) + "')";
-  else $("#portrait").textContent = (C.name || "").trim().charAt(0);
+  /* ---------------- render: texts ---------------- */
+  // Texts start from content.js; the family can override them from admin.html (saved in the Sheet).
+  function splitStory(t) { return String(t || "").split(/\n\s*\n/).map(function (x) { return x.trim(); }).filter(Boolean); }
+  function parseTimeline(t) {
+    return String(t || "").split("\n").map(function (line) {
+      var m = line.trim().match(/^(.+?)\s*(?:\||\s[-–]\s)\s*(.+)$/);
+      return m ? { year: m[1], text: m[2] } : (line.trim() ? { year: "", text: line.trim() } : null);
+    }).filter(Boolean);
+  }
+  function merged(settings) {
+    var c = Object.assign({}, C);
+    Object.keys(settings || {}).forEach(function (k) {
+      var v = settings[k];
+      if (k === "story") c.story = splitStory(v);
+      else if (k === "timeline") c.timeline = parseTimeline(v);
+      else c[k] = v;
+    });
+    return c;
+  }
+  function applyTexts(c) {
+    document.title = "לזכרו של " + (c.name || "");
+    $("#name").textContent = c.name || "";
+    $("#dates").textContent = [c.born, c.died].filter(Boolean).join(" – ");
+    $("#hebdates").textContent = c.hebrewDates || "";
+    $("#quote").textContent = c.quote || "";
+    $("#footer").textContent = c.footer || "";
+    if (!C.profileImage) $("#portrait").textContent = (c.name || "").trim().charAt(0);
 
-  (C.story || []).forEach(function (para) {
-    var p = document.createElement("p"); p.textContent = para; $("#storyText").appendChild(p);
-  });
+    var story = $("#storyText"); story.innerHTML = "";
+    (c.story || []).forEach(function (para) {
+      var p = document.createElement("p"); p.textContent = para; story.appendChild(p);
+    });
 
-  var tl = C.timeline || [];
-  if (tl.length) {
-    $("#t-timeline").hidden = false;
+    var tl = c.timeline || [], list = $("#timelineList"); list.innerHTML = "";
+    $("#t-timeline").hidden = !tl.length;
     tl.forEach(function (t) {
       var li = document.createElement("li");
       var y = document.createElement("div"); y.className = "year"; y.textContent = t.year;
       var p = document.createElement("p"); p.className = "ttext"; p.textContent = t.text;
-      li.appendChild(y); li.appendChild(p); $("#timelineList").appendChild(li);
+      li.appendChild(y); li.appendChild(p); list.appendChild(li);
     });
   }
+  function applySettings(settings) {
+    if (!settings) return;
+    var key = JSON.stringify(settings);
+    if (key === getLS("mem-settings")) return;      // already showing these
+    setLS("mem-settings", key);
+    applyTexts(merged(settings));
+    var sel = document.querySelector('.tab[aria-selected="true"]');
+    var want = (location.hash || "").slice(1);
+    if (sel && sel.hidden) showTab("story", true);
+    else if (want && sel && sel.dataset.tab !== want) showTab(want, false); // e.g. #timeline that only now exists
+  }
+
+  if (C.coverImage) $("#cover").style.backgroundImage = "url('" + encodeURI(C.coverImage) + "')";
+  if (C.profileImage) $("#portrait").style.backgroundImage = "url('" + encodeURI(C.profileImage) + "')";
+  var savedSettings = null;
+  try { savedSettings = JSON.parse(getLS("mem-settings") || "null"); } catch (e) { /* ignore */ }
+  applyTexts(merged(savedSettings));   // last known texts, no flicker on repeat visits
 
   /* ---------------- tabs ---------------- */
   var tabs = Array.prototype.slice.call(document.querySelectorAll(".tab"));
@@ -221,6 +256,7 @@
       if (!res || !res.ok) throw new Error("list");
       renderItems(res.items || []);
       setCount(res.candles);
+      applySettings(res.settings || {});
     }).catch(function () {
       renderItems([]);
     });
@@ -412,7 +448,9 @@
     type: "אפשר להעלות רק תמונות וסרטונים.",
     vbig: "הסרטון גדול מדי (עד 150MB). אפשר להעלות אותו ליוטיוב ולהדביק כאן קישור.",
     vlong: "הסרטון ארוך מדקה וחצי. אפשר לקצר אותו בטלפון, או להעלות ליוטיוב ולהדביק כאן קישור.",
-    vfail: "העלאת הסרטון לא הושלמה. נסו שוב, רצוי בוויי־פיי.",
+    vfull: "אין כרגע מקום לסרטונים נוספים באתר. אפשר להעלות את הסרטון ליוטיוב ולהדביק כאן קישור.",
+    full: "אין כרגע מקום לתמונות נוספות באתר.",
+    vfail:"העלאת הסרטון לא הושלמה. נסו שוב, רצוי בוויי־פיי.",
     yt: "הקישור מיוטיוב לא נראה תקין.",
     text: "נא לכתוב כמה מילים.",
     nofile: "נא לבחור תמונה או סרטון, או להדביק קישור מיוטיוב.",
