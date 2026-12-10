@@ -40,7 +40,7 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
 /* ---------- Hero ---------- */
 .cover {
   position: relative;
-  height: min(58vw, 300px);
+  height: min(58vw, 372px);
   background:
     repeating-linear-gradient(104deg, transparent 0 46px, rgba(120, 126, 132, .10) 46px 47px, transparent 47px 83px),
     repeating-linear-gradient(97deg, transparent 0 130px, rgba(110, 116, 122, .14) 130px 132px, transparent 132px 190px),
