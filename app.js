@@ -123,7 +123,7 @@
     $("#hebdates").textContent = c.hebrewDates || "";
     $("#quote").textContent = c.quote || "";
     $("#footer").textContent = c.footer || "";
-    if (!C.profileImage) $("#portrait").textContent = (c.name || "").trim().charAt(0);
+    applyHero(c);
 
     var story = $("#storyText"); story.innerHTML = "";
     (c.story || []).forEach(function (para) {
@@ -139,6 +139,27 @@
       li.appendChild(y); li.appendChild(p); list.appendChild(li);
     });
   }
+  // Cover (top) and portrait (circle): uploaded from admin.html, else content.js, else marble + initial.
+  function heroSources(fileId, fallback, size) {
+    return fileId ? imgSources({ fileId: fileId }, size) : (fallback ? [encodeURI(fallback)] : []);
+  }
+  function heroBg(el, sources, pos) {
+    el.style.backgroundPosition = "center " + (pos === "" || pos == null ? 50 : Number(pos)) + "%";
+    var k = sources.join(" ");
+    if (el.dataset.src === k) return;
+    el.dataset.src = k;
+    if (!sources.length) { el.style.backgroundImage = ""; return; }
+    var im = new Image();
+    im.addEventListener("load", function () { if (el.dataset.src === k) el.style.backgroundImage = 'url("' + im.src + '")'; });
+    setImg(im, sources);
+  }
+  function applyHero(c) {
+    var ps = heroSources(c.profileFileId, C.profileImage, 600);
+    heroBg($("#cover"), heroSources(c.coverFileId, C.coverImage, 2000), c.coverPos);
+    heroBg($("#portrait"), ps, c.profilePos);
+    $("#portrait").textContent = ps.length ? "" : (c.name || "").trim().charAt(0);
+  }
+
   function applySettings(settings) {
     if (!settings) return;
     var key = JSON.stringify(settings);
@@ -151,8 +172,6 @@
     else if (want && sel && sel.dataset.tab !== want) showTab(want, false); // e.g. #timeline that only now exists
   }
 
-  if (C.coverImage) $("#cover").style.backgroundImage = "url('" + encodeURI(C.coverImage) + "')";
-  if (C.profileImage) $("#portrait").style.backgroundImage = "url('" + encodeURI(C.profileImage) + "')";
   var savedSettings = null;
   try { savedSettings = JSON.parse(getLS("mem-settings") || "null"); } catch (e) { /* ignore */ }
   applyTexts(merged(savedSettings));   // last known texts, no flicker on repeat visits

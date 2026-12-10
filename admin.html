@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>ניהול</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <style>
   .wrap { padding: 24px 20px 60px; }
   h1 { font-size: 28px; }
@@ -24,6 +24,14 @@
   .tabsbar { display: flex; gap: 8px; margin: 8px 0 4px; }
   .tabsbar button { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 8px 16px; }
   .tabsbar button[aria-pressed="true"] { background: var(--night); color: #fff; border-color: var(--night); }
+  .tabsbar { flex-wrap: wrap; }
+  .hero-slot { padding: 6px 0 22px; border-bottom: 1px solid var(--line); }
+  .hero-slot h3 { font-size: 17px; margin: 14px 0 8px; }
+  .pv-cover { height: 150px; border-radius: 12px; background: linear-gradient(165deg, #f4f4f2, #c4c6c6) center / cover no-repeat; }
+  .pv-profile { width: 138px; height: 138px; border-radius: 50%; margin: 0 auto; background: var(--accent-soft) center / cover no-repeat; border: 5px solid #fff; box-shadow: 0 6px 20px rgba(0,0,0,.15); }
+  .slot-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .slot-actions .btn { flex: 1; min-width: 120px; }
+  .pos { width: 100%; margin-top: 10px; }
 </style>
 </head>
 <body>
@@ -40,6 +48,7 @@
   <div id="app" hidden>
     <div class="tabsbar">
       <button type="button" data-sec="texts" aria-pressed="true">טקסטים</button>
+      <button type="button" data-sec="hero" aria-pressed="false">תמונות השער</button>
       <button type="button" data-sec="items" aria-pressed="false">תמונות וזכרונות</button>
     </div>
 
@@ -66,6 +75,37 @@
       </form>
     </section>
 
+    <!-- תמונות השער -->
+    <section id="sec-hero" hidden>
+      <p class="note">התמונה הרחבה למעלה והתמונה שבעיגול. אחרי השמירה הן מופיעות באתר מיד.</p>
+      <div class="hero-slot" data-slot="cover">
+        <h3>התמונה הרחבה למעלה</h3>
+        <div class="pv-cover"></div>
+        <label class="field" style="margin:10px 0 0"><span class="hint">גררו כדי לבחור איזה חלק מהתמונה ייראה (למעלה / למטה)</span>
+          <input type="range" class="pos" min="0" max="100" value="50" aria-label="מיקום התמונה"></label>
+        <input type="file" accept="image/*" hidden>
+        <div class="slot-actions">
+          <button type="button" class="btn pick">בחירת תמונה</button>
+          <button type="button" class="btn btn-primary save" disabled>שמירה</button>
+        </div>
+        <button type="button" class="del remove" style="margin-top:10px" hidden>הסרת התמונה</button>
+        <p class="form-msg msg" role="status"></p>
+      </div>
+      <div class="hero-slot" data-slot="profile">
+        <h3>התמונה בעיגול</h3>
+        <div class="pv-profile"></div>
+        <label class="field" style="margin:10px 0 0"><span class="hint">גררו כדי למרכז את הפנים בעיגול (למעלה / למטה)</span>
+          <input type="range" class="pos" min="0" max="100" value="50" aria-label="מיקום התמונה"></label>
+        <input type="file" accept="image/*" hidden>
+        <div class="slot-actions">
+          <button type="button" class="btn pick">בחירת תמונה</button>
+          <button type="button" class="btn btn-primary save" disabled>שמירה</button>
+        </div>
+        <button type="button" class="del remove" style="margin-top:10px" hidden>הסרת התמונה</button>
+        <p class="form-msg msg" role="status"></p>
+      </div>
+    </section>
+
     <!-- הסרת פריטים -->
     <section id="sec-items" hidden>
       <div id="storage"></div>
@@ -75,7 +115,7 @@
   </div>
 </div>
 
-<script src="content.js?v=6"></script>
+<script src="content.js?v=7"></script>
 <script>
 (function () {
   var C = window.MEMORIAL || {}, API = (C.apiUrl || "").trim();
@@ -136,6 +176,88 @@
       .then(function () { $("#saveBtn").disabled = false; });
   });
 
+  // ---- cover + portrait ----
+  // Load a Drive image: fast public links first, then ask the script for the bytes (same as the site).
+  var loaded = {};
+  function driveImage(id, w) {
+    if (loaded[id]) return Promise.resolve(loaded[id]);
+    var e = encodeURIComponent(id);
+    var tries = ["https://lh3.googleusercontent.com/d/" + e + "=w" + w, "https://drive.google.com/thumbnail?id=" + e + "&sz=w" + w];
+    function tryUrl(u) {
+      return new Promise(function (ok, no) { var i = new Image(); i.onload = function () { ok(u); }; i.onerror = no; i.src = u; });
+    }
+    var p = tryUrl(tries[0]).catch(function () { return tryUrl(tries[1]); }).catch(function () {
+      if (!API) throw 0;
+      return fetch(API + "?action=img&id=" + e).then(function (r) { return r.json(); })
+        .then(function (j) { if (!j.ok) throw 0; return "data:" + j.mime + ";base64," + j.data; });
+    });
+    return p.then(function (u) { loaded[id] = u; return u; });
+  }
+  function shrink(file, max) {
+    return new Promise(function (resolve, reject) {
+      var u = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        w = Math.round(w * k); h = Math.round(h * k);
+        var cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+        var ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, w, h); ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(u);
+        var url = cv.toDataURL("image/jpeg", 0.86);
+        resolve({ url: url, data: url.split(",")[1], mime: "image/jpeg" });
+      };
+      img.onerror = function () { URL.revokeObjectURL(u); reject(new Error("read")); };
+      img.src = u;
+    });
+  }
+  function setupSlot(box, settings) {
+    var k = box.dataset.slot, pv = box.querySelector("div[class^='pv-']"), pos = box.querySelector(".pos");
+    var input = box.querySelector("input[type=file]"), save = box.querySelector(".save"), rm = box.querySelector(".remove");
+    var msg = box.querySelector(".msg"), pending = null, fileId = settings[k + "FileId"] || "";
+    var p = settings[k + "Pos"]; pos.value = p === undefined || p === "" ? 50 : p;
+    function show() {
+      pv.style.backgroundPosition = "center " + pos.value + "%";
+      if (pending) pv.style.backgroundImage = 'url("' + pending.url + '")';
+      else if (!fileId) pv.style.backgroundImage = "";
+      else {
+        var want = fileId;
+        driveImage(fileId, k === "cover" ? 1200 : 500).then(function (u) {
+          if (fileId === want && !pending) pv.style.backgroundImage = 'url("' + u + '")';
+        }).catch(function () {});
+      }
+      rm.hidden = !fileId || !!pending;
+    }
+    show();
+    if (box.dataset.ready) return;
+    box.dataset.ready = "1";
+    box.querySelector(".pick").onclick = function () { input.click(); };
+    input.onchange = function () {
+      var f = input.files[0]; input.value = "";
+      if (!f) return;
+      msg.textContent = "מכין את התמונה…";
+      shrink(f, k === "cover" ? 2000 : 900).then(function (r) {
+        pending = r; save.disabled = false; msg.textContent = "כך זה ייראה. אם מתאים, לחצו שמירה."; show();
+      }).catch(function () { msg.textContent = "לא הצלחנו לקרוא את התמונה. נסו תמונה אחרת."; });
+    };
+    pos.oninput = function () { save.disabled = false; show(); };
+    function send(body, done) {
+      save.disabled = true; rm.disabled = true; msg.textContent = "שומר…";
+      post(Object.assign({ action: "setImage", key: key, slot: k }, body)).then(function (r) {
+        if (!r.ok) throw new Error(r.error || "fail");
+        done(r); msg.textContent = "נשמר. אפשר לרענן את האתר ולראות.";
+      }).catch(function () { msg.textContent = "השמירה נכשלה. נסו שוב."; save.disabled = false; })
+        .then(function () { rm.disabled = false; show(); });
+    }
+    save.onclick = function () {
+      var body = { pos: Number(pos.value) };
+      if (pending) body.image = { data: pending.data, mime: pending.mime };
+      send(body, function (r) { if (pending) { fileId = r.fileId || fileId; pending = null; } });
+    };
+    rm.onclick = function () {
+      if (!confirm("להסיר את התמונה? במקומה יחזור הרקע הרגיל.")) return;
+      send({ remove: true }, function () { fileId = ""; });
+    };
+  }
+
   // ---- storage meter ----
   function showStorage() {
     post({ action: "storage", key: key }).then(function (r) {
@@ -182,7 +304,10 @@
 
   function load() {
     $("#list").innerHTML = "<p class='note'>טוען…</p>";
-    list().then(function (res) { fillTexts(res.settings || {}); renderItems(res); })
+    list().then(function (res) {
+      fillTexts(res.settings || {}); renderItems(res);
+      document.querySelectorAll(".hero-slot").forEach(function (b) { setupSlot(b, res.settings || {}); });
+    })
       .catch(function () { $("#list").innerHTML = "<p class='note'>לא הצלחנו לטעון. נסו לרענן.</p>"; });
     showStorage();
   }

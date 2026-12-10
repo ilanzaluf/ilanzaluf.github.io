@@ -10,7 +10,8 @@ var SHEET_ITEMS = "items";
 var SHEET_STATS = "stats";
 var SHEET_SETTINGS = "settings";
 // texts the family can edit from admin.html (limits in characters)
-var SETTING_LIMITS = { name: 120, born: 40, died: 40, hebrewDates: 200, quote: 500, story: 30000, timeline: 8000, footer: 200 };
+var SETTING_LIMITS = { name: 120, born: 40, died: 40, hebrewDates: 200, quote: 500, story: 30000, timeline: 8000, footer: 200,
+                       coverFileId: 100, profileFileId: 100, coverPos: 4, profilePos: 4 };
 var HEADERS = ["id", "type", "created", "name", "text", "fileId", "w", "h", "hidden", "device", "tokenHash"];
 var MAX_IMAGE_B64 = 6 * 1024 * 1024;   // ~4.5MB after decoding; the site sends ~300KB
 var MAX_TEXT = 3000;
@@ -76,6 +77,7 @@ function doPost(e) {
       case "hide": return json_(hide_(b));
       case "selfDelete": return json_(selfDelete_(b));
       case "saveSettings": return json_(saveSettings_(b));
+      case "setImage": return json_(setImage_(b));
       case "storage":
         if (!isAdmin_(b.key)) return json_({ ok: false, error: "auth" });
         return json_({ ok: true, used: DriveApp.getStorageUsed(), limit: DriveApp.getStorageLimit() });
@@ -125,7 +127,39 @@ function settings_() {
 
 function saveSettings_(b) {
   if (!isAdmin_(b.key)) return { ok: false, error: "auth" };
-  var incoming = b.settings || {};
+  return putSettings_(b.settings || {});
+}
+
+// Cover photo (top) and portrait (circle), uploaded from the admin page.
+function setImage_(b) {
+  if (!isAdmin_(b.key)) return { ok: false, error: "auth" };
+  var slot = b.slot === "cover" ? "cover" : b.slot === "profile" ? "profile" : "";
+  if (!slot) return { ok: false, error: "bad" };
+  var upd = {};
+  if (b.pos != null) upd[slot + "Pos"] = String(Math.max(0, Math.min(100, Math.round(Number(b.pos) || 0))));
+  var oldId = settings_()[slot + "FileId"];
+  if (b.remove || b.image) {
+    var newId = "";
+    if (b.image) {
+      var img = b.image;
+      if (["image/jpeg", "image/png", "image/webp"].indexOf(img.mime) < 0) return { ok: false, error: "type" };
+      if (typeof img.data !== "string" || img.data.length > MAX_IMAGE_B64) return { ok: false, error: "big" };
+      var bytes = Utilities.base64Decode(img.data);
+      if (!looksLikeImage_(bytes)) return { ok: false, error: "type" };
+      var file = DriveApp.getFolderById(props_().getProperty("FOLDER_ID"))
+        .createFile(Utilities.newBlob(bytes, img.mime, slot + "-" + Date.now() + ".jpg"));
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      newId = file.getId();
+    }
+    upd[slot + "FileId"] = newId;
+    if (oldId) { try { DriveApp.getFileById(oldId).setTrashed(true); } catch (err) {} }
+  }
+  var r = putSettings_(upd);
+  r.fileId = upd[slot + "FileId"];
+  return r;
+}
+
+function putSettings_(incoming) {
   var current = settings_();
   Object.keys(SETTING_LIMITS).forEach(function (k) {
     if (k in incoming) current[k] = String(incoming[k] == null ? "" : incoming[k]).replace(/\r/g, "").slice(0, SETTING_LIMITS[k]);
@@ -301,8 +335,14 @@ function removeItem_(itemId, allowed) {
 // Fallback for viewers whose browser cannot load the Drive image directly.
 function img_(id) {
   var sh = ss_().getSheetByName(SHEET_ITEMS);
+  if (!id) return { ok: false };
+  var st = settings_();
+  if (String(id) === st.coverFileId || String(id) === st.profileFileId) {
+    var hb = DriveApp.getFileById(id).getBlob();
+    return { ok: true, mime: hb.getContentType(), data: Utilities.base64Encode(hb.getBytes()) };
+  }
   var found = sh.getRange("F:F").createTextFinder(String(id)).matchEntireCell(true).findNext();
-  if (!found || !id) return { ok: false };
+  if (!found) return { ok: false };
   if (sh.getRange(found.getRow(), 9).getValue() === true) return { ok: false };
   var blob = DriveApp.getFileById(id).getBlob();
   return { ok: true, mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
