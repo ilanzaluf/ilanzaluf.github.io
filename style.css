@@ -1,13 +1,14 @@
 :root {
-  --bg: #efe9de;
-  --paper: #fbf8f2;
-  --ink: #29261f;
-  --soft: #6e6658;
-  --faint: #a59c8c;
-  --line: #e4dccd;
-  --accent: #b06d2c;
-  --accent-soft: #f3e6d3;
-  --night: #24211c;
+  /* echoes the stone: white marble, grey veins, dark grey frame, pink flowers */
+  --bg: #e9e8e5;
+  --paper: #fbfbf9;
+  --ink: #25282a;
+  --soft: #63676b;
+  --faint: #9a9ea2;
+  --line: #e1e0dc;
+  --accent: #a75a72;
+  --accent-soft: #f2e4e8;
+  --night: #303437;
   --serif: "Frank Ruhl Libre", "David", Georgia, serif;
   --sans: "Assistant", "Segoe UI", system-ui, sans-serif;
   color-scheme: light;
@@ -41,15 +42,16 @@ button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-c
   position: relative;
   height: min(58vw, 300px);
   background:
-    radial-gradient(120% 90% at 80% 10%, rgba(255, 236, 205, .55), transparent 60%),
-    linear-gradient(160deg, #cdbfa8, #8f8370);
+    repeating-linear-gradient(104deg, transparent 0 46px, rgba(120, 126, 132, .10) 46px 47px, transparent 47px 83px),
+    repeating-linear-gradient(97deg, transparent 0 130px, rgba(110, 116, 122, .14) 130px 132px, transparent 132px 190px),
+    linear-gradient(165deg, #f4f4f2, #d9dad8 70%, #c4c6c6);
   background-size: cover;
   background-position: center;
 }
 .cover::after {
   content: "";
   position: absolute; inset: 0;
-  background: linear-gradient(to bottom, rgba(36, 33, 28, 0) 40%, rgba(36, 33, 28, .28));
+  background: linear-gradient(to bottom, rgba(36, 33, 28, 0) 40%, rgba(37, 40, 42, .18));
 }
 .portrait {
   position: relative; z-index: 1;
@@ -108,11 +110,11 @@ h1 {
 .btn:active { transform: scale(.98); }
 .btn:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
-.btn-primary { background: var(--night); border-color: var(--night); color: #fbf3e4; }
+.btn-primary { background: var(--night); border-color: var(--night); color: #f7f7f5; }
 .btn-primary:disabled { opacity: .55; }
 .wide { width: 100%; }
 
-.btn-candle { background: var(--night); border-color: var(--night); color: #fbf3e4; padding-inline: 18px 16px; }
+.btn-candle { background: var(--night); border-color: var(--night); color: #f7f7f5; padding-inline: 18px 16px; }
 .btn-candle .flame { width: 15px; height: 20px; stroke: none; }
 .flame-outer { fill: #e8a650; opacity: .55; transition: opacity .4s; }
 .flame-inner { fill: #fff1d6; opacity: .5; transition: opacity .4s; }
@@ -128,7 +130,7 @@ h1 {
   min-width: 1.6em;
   padding: 0 8px;
   border-radius: 999px;
-  background: rgba(251, 243, 228, .14);
+  background: rgba(255, 255, 255, .14);
   font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
@@ -142,7 +144,7 @@ h1 {
   display: flex;
   overflow-x: auto;
   scrollbar-width: none;
-  background: rgba(251, 248, 242, .94);
+  background: rgba(251, 251, 249, .94);
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
@@ -277,7 +279,7 @@ dialog { border: 0; padding: 0; color: var(--ink); }
   position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 50;
   transform: translate(-50%, 20px);
   opacity: 0; pointer-events: none;
-  background: var(--night); color: #fbf3e4;
+  background: var(--night); color: #f7f7f5;
   padding: 11px 20px; border-radius: 999px;
   font-size: 15px; max-width: calc(100vw - 32px); text-align: center;
   transition: opacity .25s, transform .25s;
