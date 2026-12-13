@@ -120,6 +120,8 @@
     document.title = "לזכרו של " + (c.name || "");
     $("#name").textContent = c.name || "";
     $("#dates").textContent = [c.born, c.died].filter(Boolean).join(" – ");
+    // digits-only years read left to right (1960 – 2026); Hebrew dates keep the page direction
+    $("#dates").dir = /[א-ת]/.test($("#dates").textContent) ? "rtl" : "ltr";
     $("#hebdates").textContent = c.hebrewDates || "";
     $("#quote").textContent = c.quote || "";
     $("#footer").textContent = c.footer || "";
